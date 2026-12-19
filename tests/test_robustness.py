@@ -195,6 +195,13 @@ class CommandLineTests(unittest.TestCase):
         self.assertEqual(status, 2)
         self.assertIn("no problems found", out)
 
+    def test_wildcards_are_expanded_for_shells_that_do_not(self):
+        status, out, err = run_cli("check", str(ROOT / "examples" / "*.plot"))
+        self.assertEqual((status, err), (1, ""))
+        self.assertEqual(out.count("no problems found"), 2)
+        status, _, err = run_cli("check", str(ROOT / "examples" / "*.nothing"))
+        self.assertEqual(status, 2)
+
     def test_json_output(self):
         status, out, _ = run_cli("check", "--format", "json", MEDEA, CINDERELLA)
         [entry] = json.loads(out)

@@ -2,8 +2,8 @@
 #
 # plotc reports one error here, and it is the oldest complaint in dramatic
 # criticism. Aristotle, Poetics ch. 15: the unravelling of a plot must arise
-# out of the plot itself, "not be brought about by the deus ex machina, as in
-# the Medea". The chariot of the Sun arrives in the last scene from nowhere.
+# out of the plot itself and not from a deus ex machina, as it does in the
+# Medea. The chariot of the Sun arrives in the last scene from nowhere.
 story "Medea"
 protagonist medea
 

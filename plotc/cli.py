@@ -8,6 +8,7 @@ all: bad arguments, a file that cannot be read, input that is not text.
 from __future__ import annotations
 
 import argparse
+import glob
 import os
 import sys
 from typing import List, Optional
@@ -85,6 +86,15 @@ def _load(path: str) -> Optional[SourceFile]:
     return None
 
 
+def _expand(paths: List[str]) -> List[str]:
+    """Expand `*.plot` ourselves: the Windows shells pass wildcards through."""
+    expanded: List[str] = []
+    for path in paths:
+        matches = sorted(glob.glob(path)) if glob.has_magic(path) and not os.path.exists(path) else []
+        expanded += matches or [path]
+    return expanded
+
+
 def _wants_color(choice: str) -> bool:
     if choice != "auto":
         return choice == "always"
@@ -99,7 +109,7 @@ def _run_check(args) -> int:
     status = EXIT_OK
     color = _wants_color(args.color)
     as_json = []
-    for path in args.files:
+    for path in _expand(args.files):
         source = _load(path)
         if source is None:
             status = EXIT_FAILURE
