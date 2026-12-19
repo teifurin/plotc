@@ -53,8 +53,10 @@ and not the program you meant.
 ## Run it
 
 You need Python 3 and nothing else. There is nothing to install and no
-dependency. plotc is written for Python 3.8 and later and was developed and
-tested on 3.10. Use `python3` in place of `python` where your system needs it.
+dependency. plotc was developed and tested on Python 3.10 on Windows. It uses
+only the standard library and no syntax newer than 3.8, but other versions and
+systems have not been tried yet. Use `python3` in place of `python` where your
+system needs it.
 
 ```console
 git clone <this repository>
@@ -82,7 +84,9 @@ arguments, a missing file, or input that is not UTF-8 text.
 
 ## The language
 
-One line is one statement. Indentation is free. `#` starts a comment.
+One line is one statement. Indentation is free. `#` starts a comment. This
+is an excerpt of [`examples/cinderella.plot`](examples/cinderella.plot), which
+is the complete, runnable version.
 
 ```
 story "Cinderella"
@@ -241,12 +245,25 @@ Decisions worth explaining:
 
 ## Related work
 
-Continuity checks exist inside some AI writing assistants and manuscript
-managers, and there are commercial services that scan a finished novel for
-setups without payoffs. plotc differs in three ways: it is a language with a
-compiler rather than a feature of a writing tool, it works on the outline
-before the prose exists, and it is deterministic, so the same outline always
-gets the same diagnostics and each one can be traced to a rule you can read.
+plotc is not the first program to check a story, and two projects overlap
+with it. This is what their own pages say; neither was run.
+
+- [Story Skills](https://github.com/danjdewhurst/story-skills) is a set of
+  agent skills for writing fiction in Markdown, with a companion CLI. Its
+  continuity check reads YAML fields on chapters and reports, among other
+  things, a dead character in a later chapter and a payoff before its setup,
+  and it can answer what a character knew at a given chapter. Those are the
+  same ideas as `E006`, `E005` and `E007`.
+- [novel](https://pkg.go.dev/github.com/darkliquid/novel) is a large Go
+  toolkit and MCP server for managing manuscripts and series, with linting
+  and setup graphs among many features.
+
+What plotc does differently: it is a language and a compiler, not a layer on
+a manuscript. It works on the outline before any prose exists. It reports in
+compiler form (code, span, note, help, `explain`), covers structure as well
+as continuity (beats, turns, the protagonist's arc), and draws the result.
+The compiler analogy is the design, not a metaphor in the documentation: the
+passes are a lexer, a parser, a resolver and flow rules.
 
 ## How AI tools were used
 
