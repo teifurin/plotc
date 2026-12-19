@@ -1,0 +1,1 @@
+examples/romeo-and-juliet.plot: ok, no problems found

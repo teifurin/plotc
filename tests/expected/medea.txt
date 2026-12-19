@@ -1,0 +1,8 @@
+error[E005]: `chariot` is paid off but never set up
+  --> examples/medea.plot:76:3
+   |
+76 |   payoff chariot
+   |   ^^^^^^^^^^^^^^ nothing prepares the audience for this
+help: add `setup chariot` to an earlier scene
+
+examples/medea.plot: 1 error

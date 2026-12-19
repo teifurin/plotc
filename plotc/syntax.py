@@ -98,3 +98,11 @@ class Event:
 class Turn:  # turn up | turn down: how the scene ends for the protagonist
     direction: str
     span: Span
+
+
+@dataclass
+class Invalid:
+    """A line that failed to parse. It keeps its place so that later passes
+    know something was meant here, and do not report its scene as empty."""
+
+    span: Span

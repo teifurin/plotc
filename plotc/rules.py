@@ -224,7 +224,7 @@ def check_idle_scenes(story: Story) -> List[Diagnostic]:
             "or end better or worse than it began (`turn up` / `turn down`)",
         )
         for scene in story.scenes
-        if not scene.events and scene.turn is None
+        if not scene.events and scene.turn is None and not scene.damaged
     ]
 
 

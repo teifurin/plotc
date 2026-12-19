@@ -1,0 +1,88 @@
+warning[W106]: the story has no `inciting-incident`
+ --> examples/broken.plot:2:1
+  |
+2 | story "The Long Con"
+  | ^^^^^^^^^^^^^^^^^^^^
+help: add `beat <name>` to the scene where it happens
+
+warning[W109]: the protagonist `mara` never changes
+ --> examples/broken.plot:3:1
+  |
+3 | protagonist mara
+  | ^^^^^^^^^^^^^^^^ no scene has `mara changes`
+help: a flat arc can be a choice; if it is, add `# plotc: allow W109`
+
+warning[W103]: character `nun` never appears in a scene
+ --> examples/broken.plot:8:11
+  |
+8 | character nun "A nun on the train"
+  |           ^^^ declared here
+
+warning[W101]: `revolver` is set up but never paid off
+  --> examples/broken.plot:19:3
+   |
+19 |   setup revolver
+   |   ^^^^^^^^^^^^^^ introduced in scene 1 and never mentioned again
+help: add `payoff revolver` to a later scene, or cut this line
+
+warning[W102]: `loyal` is raised but never answered
+  --> examples/broken.plot:20:3
+   |
+20 |   raise loyal
+   |   ^^^^^^^^^^^ introduced in scene 1 and never mentioned again
+help: add `answer loyal` to a later scene, or cut this line
+
+warning[W105]: scene `briefing` changes nothing
+  --> examples/broken.plot:23:7
+   |
+23 | scene briefing
+   |       ^^^^^^^^ no event and no turn
+help: a scene should set something up, pay something off, reveal something, or end better or worse than it began (`turn up` / `turn down`)
+
+error[E007]: `mara` uses `twin` without having learned it
+  --> examples/broken.plot:29:3
+   |
+29 |   mara uses twin
+   |   ^^^^^^^^^^^^^^ `mara` does not know this yet
+help: add `mara learns twin` to an earlier scene
+
+error[E005]: `key` is paid off but never set up
+  --> examples/broken.plot:30:3
+   |
+30 |   payoff key
+   |   ^^^^^^^^^^ nothing prepares the audience for this
+help: add `setup key` to an earlier scene
+
+error[E002]: `vanse` is not declared
+  --> examples/broken.plot:35:19
+   |
+35 |   cast mara, teo, vanse
+   |                   ^^^^^ no character has this name
+help: did you mean `vance`?
+
+warning[W110]: the protagonist `mara` is not in the climax
+  --> examples/broken.plot:41:3
+   |
+41 |   beat climax
+   |   ^^^^^^^^^^^ `mara` is not in this scene
+
+error[E006]: `vance` appears after dying
+  --> examples/broken.plot:42:13
+   |
+42 |   cast teo, vance
+   |             ^^^^^ still in scene 5
+note: died here
+  --> examples/broken.plot:37:3
+   |
+37 |   vance dies
+   |   ^^^^^^^^^^
+help: for a flashback or a ghost, add `# plotc: allow E006` to this line
+
+error[E001]: unknown statement `payof`
+  --> examples/broken.plot:43:3
+   |
+43 |   payof key
+   |   ^^^^^
+help: did you mean `payoff`?
+
+examples/broken.plot: 5 errors, 7 warnings

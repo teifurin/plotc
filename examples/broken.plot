@@ -21,7 +21,7 @@ scene station "A favour owed"
   turn up
 
 scene briefing
-  cast mara, teo, vanse
+  cast mara, teo
 
 scene vault "Inside"
   beat midpoint
@@ -32,7 +32,7 @@ scene vault "Inside"
 
 act 2
 scene betrayal
-  cast mara, teo, vance
+  cast mara, teo, vanse
   teo learns twin
   vance dies
   turn down

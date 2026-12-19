@@ -56,6 +56,7 @@ def parse(source: SourceFile) -> Program:
                     Label(lexed.error, 'no closing `"` on this line'),
                 )
             )
+            program.statements.append(syntax.Invalid(lexed.error))
             continue
         if not lexed.tokens:
             pending_allow |= allow
@@ -70,6 +71,7 @@ def parse(source: SourceFile) -> Program:
             program.diagnostics.append(
                 Diagnostic("E001", err.message, Label(err.span), help=err.help)
             )
+            program.statements.append(syntax.Invalid(err.span))
     return program
 
 

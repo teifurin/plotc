@@ -46,6 +46,9 @@ class Scene:
     cast: List[syntax.Name] = field(default_factory=list)
     events: List[syntax.Event] = field(default_factory=list)
     turn: Optional[syntax.Turn] = None
+    # True when a line of this scene was rejected. The scene is then
+    # incomplete, and rules about what it lacks would be noise.
+    damaged: bool = False
 
     def appearances(self) -> List[syntax.Name]:
         """Every mention of a character in this scene, in source order."""
@@ -107,6 +110,15 @@ class _Builder:
 
     def add(self, statement: object) -> None:
         if isinstance(statement, syntax.Declaration):
+            return
+        errors_before = len(self.diagnostics)
+        self.add_statement(statement)
+        rejected = isinstance(statement, syntax.Invalid) or len(self.diagnostics) > errors_before
+        if rejected and self.scene is not None:
+            self.scene.damaged = True
+
+    def add_statement(self, statement: object) -> None:
+        if isinstance(statement, syntax.Invalid):
             return
         if isinstance(statement, syntax.Title):
             self.set_once("title", statement, "the story title")

@@ -34,15 +34,16 @@ class TextRenderer:
 
     def render(self, diagnostic: Diagnostic) -> str:
         severity = diagnostic.severity
-        lines = [
-            self.paint(severity, f"{severity}[{diagnostic.code}]") + f": {diagnostic.message}"
-        ]
+        # Messages quote text from the file, so they are cleaned like the
+        # source lines are: a control character must not reach the terminal.
+        head = self.paint(severity, f"{severity}[{diagnostic.code}]")
+        lines = [f"{head}: {_printable(diagnostic.message)}"]
         lines += self.snippet(diagnostic.primary, severity)
         for note in diagnostic.notes:
-            lines.append(self.paint("note", "note") + f": {note.text}")
+            lines.append(self.paint("note", "note") + f": {_printable(note.text)}")
             lines += self.snippet(Label(note.span), "note")
         if diagnostic.help:
-            lines.append(self.paint("help", "help") + f": {diagnostic.help}")
+            lines.append(self.paint("help", "help") + f": {_printable(diagnostic.help)}")
         return "\n".join(lines)
 
     def snippet(self, label: Label, role: str) -> List[str]:
@@ -50,9 +51,12 @@ class TextRenderer:
         number = str(span.line)
         pad = " " * len(number)
         bar = self.paint("gutter", "|")
-        text, start, end = _window(_printable(self.source.line_text(span.line)), span)
+        # Cut the window first: cleaning a huge line once per diagnostic is slow.
+        text, start, end = _window(self.source.line_text(span.line), span)
+        text = _printable(text)
         carets = "^" * max(1, _width(text[start:end]))
-        underline = " " * _width(text[:start]) + self.paint(role, f"{carets} {label.text}".rstrip())
+        marker = f"{carets} {_printable(label.text)}".rstrip()
+        underline = " " * _width(text[:start]) + self.paint(role, marker)
         return [
             f"{pad}{self.paint('gutter', '-->')} {self.source.path}:{span.line}:{span.start + 1}",
             f"{pad} {bar}",

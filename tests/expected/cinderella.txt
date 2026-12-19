@@ -1,0 +1,1 @@
+examples/cinderella.plot: ok, no problems found
