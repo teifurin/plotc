@@ -1,0 +1,226 @@
+"""Name resolution: turn statements into a story with a symbol table.
+
+This is the compiler's semantic pass. Every name is looked up and checked for
+kind here. A reference that fails is reported once and left out of the story,
+so the rules that run afterwards never pile more errors on the same mistake.
+"""
+
+from __future__ import annotations
+
+import difflib
+from dataclasses import dataclass, field
+from typing import Dict, List, Optional, Tuple
+
+from . import syntax
+from .diagnostics import Diagnostic, Label
+from .parser import Program
+from .source import Span
+
+# Structural beats in the order a story reaches them.
+BEATS = (
+    "opening",
+    "inciting-incident",
+    "lock-in",
+    "midpoint",
+    "crisis",
+    "climax",
+    "resolution",
+)
+
+
+@dataclass
+class Symbol:
+    kind: str
+    name: syntax.Name  # where it was declared
+    label: Optional[str]
+    references: List[Span] = field(default_factory=list)
+
+
+@dataclass
+class Scene:
+    index: int  # 0-based position in the story
+    name: syntax.Name
+    title: Optional[str]
+    act: Optional[str]
+    beats: List[syntax.Beat] = field(default_factory=list)
+    cast: List[syntax.Name] = field(default_factory=list)
+    events: List[syntax.Event] = field(default_factory=list)
+    turn: Optional[syntax.Turn] = None
+
+    def appearances(self) -> List[syntax.Name]:
+        """Every mention of a character in this scene, in source order."""
+        names = self.cast + [e.subject for e in self.events if e.subject is not None]
+        return sorted(names, key=lambda name: (name.span.line, name.span.start))
+
+    def has(self, character: str) -> bool:
+        return any(name.text == character for name in self.appearances())
+
+
+@dataclass
+class Story:
+    title: Optional[syntax.Title] = None
+    protagonist: Optional[syntax.Protagonist] = None
+    symbols: Dict[str, Symbol] = field(default_factory=dict)
+    scenes: List[Scene] = field(default_factory=list)
+
+    def events(self, *verbs: str) -> List[Tuple[Scene, syntax.Event]]:
+        """All events with one of these verbs, in story order."""
+        return [(s, e) for s in self.scenes for e in s.events if e.verb in verbs]
+
+
+def build(program: Program) -> Tuple[Story, List[Diagnostic]]:
+    builder = _Builder()
+    builder.declare_all(program.statements)
+    for statement in program.statements:
+        builder.add(statement)
+    return builder.story, builder.diagnostics
+
+
+class _Builder:
+    def __init__(self) -> None:
+        self.story = Story()
+        self.diagnostics: List[Diagnostic] = []
+        self.scene: Optional[Scene] = None
+        self.act: Optional[str] = None
+        self.scene_names: Dict[str, syntax.Name] = {}
+
+    def report(self, code: str, message: str, span: Span, text: str = "", **extra) -> None:
+        self.diagnostics.append(Diagnostic(code, message, Label(span, text), **extra))
+
+    # Declarations are collected first, so a story may declare its cast at
+    # the top, at the bottom, or next to the scene that introduces them.
+    def declare_all(self, statements: List[object]) -> None:
+        for statement in statements:
+            if not isinstance(statement, syntax.Declaration):
+                continue
+            name = statement.name
+            earlier = self.story.symbols.get(name.text)
+            if earlier is not None:
+                self.report(
+                    "E003",
+                    f"`{name.text}` is declared twice",
+                    name.span,
+                    notes=[Label(earlier.name.span, f"first declared here as a {earlier.kind}")],
+                )
+            else:
+                self.story.symbols[name.text] = Symbol(statement.kind, name, statement.label)
+
+    def add(self, statement: object) -> None:
+        if isinstance(statement, syntax.Declaration):
+            return
+        if isinstance(statement, syntax.Title):
+            self.set_once("title", statement, "the story title")
+        elif isinstance(statement, syntax.Protagonist):
+            if self.resolve(statement.name, syntax.CHARACTER, count=False):
+                self.set_once("protagonist", statement, "the protagonist")
+        elif isinstance(statement, syntax.Act):
+            self.act = statement.label
+        elif isinstance(statement, syntax.SceneHeader):
+            self.open_scene(statement)
+        elif self.scene is None:
+            self.report(
+                "E001",
+                "this statement is outside a scene",
+                statement.span,
+                help="start a scene first, for example `scene opening`",
+            )
+        elif isinstance(statement, syntax.Beat):
+            self.add_beat(statement)
+        elif isinstance(statement, syntax.Cast):
+            for name in statement.names:
+                if self.resolve(name, syntax.CHARACTER):
+                    self.scene.cast.append(name)
+        elif isinstance(statement, syntax.Turn):
+            if self.scene.turn is not None:
+                self.report(
+                    "E003",
+                    "this scene already has a turn",
+                    statement.span,
+                    notes=[Label(self.scene.turn.span, "first given here")],
+                )
+            else:
+                self.scene.turn = statement
+        elif isinstance(statement, syntax.Event):
+            self.add_event(statement)
+
+    def set_once(self, attribute: str, statement, what: str) -> None:
+        earlier = getattr(self.story, attribute)
+        if earlier is not None:
+            self.report(
+                "E003",
+                f"{what} is given twice",
+                statement.span,
+                notes=[Label(earlier.span, "first given here")],
+            )
+        else:
+            setattr(self.story, attribute, statement)
+
+    def open_scene(self, header: syntax.SceneHeader) -> None:
+        earlier = self.scene_names.get(header.name.text)
+        if earlier is not None:
+            self.report(
+                "E003",
+                f"scene `{header.name.text}` is declared twice",
+                header.name.span,
+                notes=[Label(earlier.span, "first declared here")],
+            )
+        self.scene_names.setdefault(header.name.text, header.name)
+        self.scene = Scene(len(self.story.scenes), header.name, header.title, self.act)
+        self.story.scenes.append(self.scene)
+
+    def add_beat(self, beat: syntax.Beat) -> None:
+        if beat.name.text in BEATS:
+            self.scene.beats.append(beat)
+            return
+        guess = difflib.get_close_matches(beat.name.text.lower(), BEATS, n=1, cutoff=0.6)
+        self.report(
+            "E009",
+            f"unknown beat `{beat.name.text}`",
+            beat.name.span,
+            help=f"did you mean `{guess[0]}`?" if guess else "the beats are: " + ", ".join(BEATS),
+        )
+
+    def add_event(self, event: syntax.Event) -> None:
+        target_kind = {
+            "setup": syntax.PROP,
+            "payoff": syntax.PROP,
+            "raise": syntax.QUESTION,
+            "answer": syntax.QUESTION,
+            "learns": syntax.FACT,
+            "uses": syntax.FACT,
+        }.get(event.verb)
+        # Resolve both names before deciding, so both mistakes are reported.
+        subject_ok = event.subject is None or self.resolve(event.subject, syntax.CHARACTER)
+        target_ok = event.target is None or self.resolve(event.target, target_kind)
+        if subject_ok and target_ok:
+            self.scene.events.append(event)
+
+    def resolve(self, name: syntax.Name, kind: str, count: bool = True) -> bool:
+        """Check that `name` is declared as a `kind`; report it if not."""
+        symbol = self.story.symbols.get(name.text)
+        if symbol is None:
+            same_kind = [s.name.text for s in self.story.symbols.values() if s.kind == kind]
+            guess = difflib.get_close_matches(name.text, same_kind, n=1, cutoff=0.7)
+            self.report(
+                "E002",
+                f"`{name.text}` is not declared",
+                name.span,
+                f"no {kind} has this name",
+                help=(
+                    f"did you mean `{guess[0]}`?"
+                    if guess
+                    else f"declare it with `{kind} {name.text}`"
+                ),
+            )
+            return False
+        if symbol.kind != kind:
+            self.report(
+                "E004",
+                f"`{name.text}` is a {symbol.kind}, but a {kind} is needed here",
+                name.span,
+                notes=[Label(symbol.name.span, f"declared as a {symbol.kind} here")],
+            )
+            return False
+        if count:
+            symbol.references.append(name.span)
+        return True
