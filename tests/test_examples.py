@@ -9,7 +9,7 @@ import os
 import pathlib
 import unittest
 
-from plotc import render
+from plotc import render, timeline
 from plotc.compiler import compile_source
 from plotc.source import SourceFile
 
@@ -38,6 +38,18 @@ class ExampleTests(unittest.TestCase):
                 expected.write_text(actual, encoding="utf-8", newline="\n")
             with self.subTest(example=path.name):
                 self.assertEqual(actual, expected.read_text(encoding="utf-8"))
+
+    def test_published_timelines_are_current(self):
+        # docs/<name>.html is what `plotc timeline --html` writes today.
+        for path in EXAMPLES:
+            source = SourceFile.from_bytes(f"examples/{path.name}", path.read_bytes())
+            story, diagnostics = compile_source(source)
+            actual = timeline.to_html(story, diagnostics)
+            published = ROOT / "docs" / (path.stem + ".html")
+            if os.environ.get("PLOTC_UPDATE"):
+                published.write_text(actual, encoding="utf-8", newline="\n")
+            with self.subTest(example=path.name):
+                self.assertEqual(actual, published.read_text(encoding="utf-8"))
 
     def test_the_classics_are_judged_as_documented(self):
         counts = {}

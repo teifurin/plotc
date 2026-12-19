@@ -149,5 +149,5 @@ def _run_timeline(args) -> int:
             return EXIT_FAILURE
         print(f"wrote {args.html}")
     else:
-        print(timeline.to_text(story))
+        print(timeline.to_text(story, diagnostics))
     return EXIT_OK
