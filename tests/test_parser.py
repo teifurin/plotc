@@ -55,6 +55,17 @@ class ParserTests(unittest.TestCase):
         found = codes('character 小红帽 "Little Red"\nscene 森林\n  cast 小红帽\n  turn down\n')
         self.assertEqual(found, ["W106"])
 
+    def test_combining_marks_and_indic_scripts(self):
+        import unicodedata
+
+        rene = unicodedata.normalize("NFD", "rené")
+        ginga = unicodedata.normalize("NFD", "ぎんが")
+        text = (
+            f"character {rene}\ncharacter {ginga}\ncharacter राम\n"
+            f"scene आरम्भ\n  cast {rene}, {ginga}, राम\n  turn up\n"
+        )
+        self.assertEqual(codes(text), ["W106"])
+
     def test_recovers_and_reports_every_bad_line(self):
         program = parse_text('scen a\nstory\ncast a,\nturn sideways\n"x"\n')
         self.assertEqual([d.code for d in program.diagnostics], ["E001"] * 5)
@@ -115,6 +126,11 @@ class AllowTests(unittest.TestCase):
         text = "prop gun\nprop knife\nscene a\n  setup gun # plotc: allow W101\n  setup knife\n"
         found = [d for d in check(text) if d.code == "W101"]
         self.assertEqual([d.primary.span.line for d in found], [5])
+
+    def test_allow_does_not_leak_past_unterminated_string(self):
+        text = '# plotc: allow W101\nstory "oops\nprop gun\nscene a\n  setup gun\n'
+        self.assertIn("W101", codes(text))
+        self.assertNotIn("E001", codes('# plotc: allow E001\nstory "oops\n'))
 
 
 if __name__ == "__main__":

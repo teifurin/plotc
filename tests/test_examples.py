@@ -35,7 +35,7 @@ class ExampleTests(unittest.TestCase):
             expected = ROOT / "tests" / "expected" / (path.stem + ".txt")
             actual = report(path)
             if os.environ.get("PLOTC_UPDATE"):
-                expected.write_text(actual, encoding="utf-8", newline="\n")
+                expected.write_bytes(actual.encode("utf-8"))
             with self.subTest(example=path.name):
                 self.assertEqual(actual, expected.read_text(encoding="utf-8"))
 
@@ -47,7 +47,7 @@ class ExampleTests(unittest.TestCase):
             actual = timeline.to_html(story, diagnostics)
             published = ROOT / "docs" / (path.stem + ".html")
             if os.environ.get("PLOTC_UPDATE"):
-                published.write_text(actual, encoding="utf-8", newline="\n")
+                published.write_bytes(actual.encode("utf-8"))
             with self.subTest(example=path.name):
                 self.assertEqual(actual, published.read_text(encoding="utf-8"))
 

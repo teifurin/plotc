@@ -106,3 +106,4 @@ class Invalid:
     know something was meant here, and do not report its scene as empty."""
 
     span: Span
+    top_level: bool = False

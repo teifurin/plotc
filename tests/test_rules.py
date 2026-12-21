@@ -104,6 +104,15 @@ class DeathTests(unittest.TestCase):
     def test_alive_until_the_death_line(self):
         self.assertEqual(only("E006", "scene s\n  cast a\n  a learns secret\n  a dies\n"), [])
 
+    def test_allow_E006_only_excuses_that_line(self):
+        body = (
+            "scene s\n  a dies\n"
+            "scene flashback\n  cast a # plotc: allow E006\n"
+            "scene later\n  cast a\n"
+        )
+        [error] = only("E006", body)
+        self.assertEqual(error.primary.span.line, 11)
+
 
 class KnowledgeTests(unittest.TestCase):
     def test_E007_never_learned(self):
@@ -147,6 +156,11 @@ class UnusedTests(unittest.TestCase):
         self.assertEqual(len(only("W105", "scene s\n  cast a\n")), 1)
         self.assertEqual(only("W105", "scene s\n  turn up\n"), [])
         self.assertEqual(only("W105", "scene s\n  a changes\n"), [])
+
+    def test_top_level_error_after_scene_does_not_hide_W105(self):
+        self.assertEqual(len(only("W105", "scene s\n  cast a\nprotagonist nobody\n")), 1)
+        self.assertEqual(len(only("W105", "scene s\n  cast a\nscene s\n")), 2)
+        self.assertEqual(len(only("W105", "scene s\n  cast a\ncharacter 9lives\n")), 1)
 
 
 def scenes(count, beats):
@@ -205,6 +219,12 @@ class BeatTests(unittest.TestCase):
     def test_W108_needs_enough_scenes(self):
         beats = {1: "inciting-incident", 2: "midpoint", 3: "climax", 4: "resolution"}
         self.assertNotIn("W108", codes(scenes(5, beats)))
+
+    def test_W108_boundary_percentage_is_not_contradictory(self):
+        beats = {21: "inciting-incident", 34: "midpoint", 60: "climax"}
+        [warning] = [d for d in check(scenes(68, beats)) if d.code == "W108"]
+        self.assertNotIn("falls 30% ", warning.message)
+        self.assertIn("30.1%", warning.message)
 
 
 class ProtagonistTests(unittest.TestCase):

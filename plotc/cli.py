@@ -16,7 +16,7 @@ from typing import List, Optional
 from . import __version__, explain, render, timeline
 from .compiler import compile_source
 from .diagnostics import ERROR
-from .source import SourceError, SourceFile
+from .source import MAX_BYTES, SourceError, SourceFile
 
 EXIT_OK, EXIT_PROBLEMS, EXIT_FAILURE = 0, 1, 2
 
@@ -25,9 +25,20 @@ def main(argv: Optional[List[str]] = None) -> int:
     _use_utf8_output()
     args = _build_parser().parse_args(argv)
     try:
-        return args.run(args)
+        status = args.run(args)
+        sys.stdout.flush()
+        return status
     except BrokenPipeError:
-        # The reader went away (`plotc check ... | head`). Not our problem.
+        # The reader went away (`plotc check ... | head`). Point stdout's
+        # descriptor at devnull so interpreter shutdown does not complain.
+        try:
+            devnull = os.open(os.devnull, os.O_WRONLY)
+            try:
+                os.dup2(devnull, sys.stdout.fileno())
+            finally:
+                os.close(devnull)
+        except (AttributeError, OSError, ValueError):
+            pass
         return EXIT_OK
     except KeyboardInterrupt:
         return EXIT_FAILURE
@@ -64,7 +75,7 @@ def _use_utf8_output() -> None:
     for stream in (sys.stdout, sys.stderr):
         try:
             stream.reconfigure(encoding="utf-8", errors="backslashreplace")
-        except (AttributeError, ValueError):
+        except (AttributeError, OSError, ValueError):
             pass
 
 
@@ -76,9 +87,17 @@ def _load(path: str) -> Optional[SourceFile]:
     """Read a file, or print why it cannot be read and return None."""
     try:
         if path == "-":
-            return SourceFile.from_bytes("<stdin>", sys.stdin.buffer.read())
+            data = (
+                sys.stdin.buffer.read(MAX_BYTES + 1)
+                if hasattr(sys.stdin, "buffer")
+                else sys.stdin.read(MAX_BYTES + 1).encode("utf-8")
+            )
+            return SourceFile.from_bytes("<stdin>", data)
+        if os.path.isdir(path):
+            _fail(f"{path}: Is a directory")
+            return None
         with open(path, "rb") as handle:
-            return SourceFile.from_bytes(path, handle.read())
+            return SourceFile.from_bytes(path, handle.read(MAX_BYTES + 1))
     except SourceError as err:
         _fail(f"{path}: {err}")
     except OSError as err:
@@ -96,11 +115,11 @@ def _expand(paths: List[str]) -> List[str]:
 
 
 def _wants_color(choice: str) -> bool:
-    if choice != "auto":
-        return choice == "always"
-    if os.environ.get("NO_COLOR") or not sys.stdout.isatty():
+    if choice == "never":
         return False
-    if os.name == "nt":
+    if choice == "auto" and (os.environ.get("NO_COLOR") or not sys.stdout.isatty()):
+        return False
+    if os.name == "nt" and sys.stdout.isatty():
         os.system("")  # switches the Windows console to ANSI escape mode
     return True
 

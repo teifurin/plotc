@@ -7,6 +7,7 @@ other. `plotc explain <code>` describes every code reported here.
 
 from __future__ import annotations
 
+import bisect
 from typing import Callable, Dict, List, Tuple
 
 from . import syntax
@@ -83,7 +84,6 @@ def _check_pairs(
         name = event.target.text
         closed.add(name)
         all_opens = opens.get(name, [])
-        earlier = [(s, e) for s, e in all_opens if _line(e) < _line(event)]
         if not all_opens:
             found.append(
                 Diagnostic(
@@ -93,7 +93,7 @@ def _check_pairs(
                     help=f"add `{opening} {name}` to an earlier scene",
                 )
             )
-        elif not earlier:
+        elif _line(all_opens[0][1]) >= _line(event):
             found.append(
                 Diagnostic(
                     unopened_code,
@@ -102,13 +102,13 @@ def _check_pairs(
                     notes=[Label(all_opens[0][1].span, f"the first `{opening}` comes later, here")],
                 )
             )
-        elif same_scene_code and all(s is scene for s, _ in earlier):
+        elif same_scene_code and all_opens[0][0] is scene:
             found.append(
                 Diagnostic(
                     same_scene_code,
                     f"`{name}` is set up and paid off in the same scene",
                     Label(event.span, "paid off here"),
-                    notes=[Label(earlier[0][1].span, "set up only a moment earlier")],
+                    notes=[Label(all_opens[0][1].span, "set up only a moment earlier")],
                     help="move the setup to an earlier scene so the audience can forget it",
                 )
             )
@@ -136,7 +136,11 @@ def check_deaths(story: Story) -> List[Diagnostic]:
         deaths_here = {e.subject.span: e for e in scene.events if e.verb == "dies"}
         for name in scene.appearances():
             death = died.get(name.text)
-            if death is not None and name.text not in reported:
+            if (
+                death is not None
+                and name.text not in reported
+                and "E006" not in story.allowed.get(name.span.line, ())
+            ):
                 reported.add(name.text)  # one report per character is enough
                 found.append(
                     Diagnostic(
@@ -159,6 +163,11 @@ def check_knowledge(story: Story) -> List[Diagnostic]:
     used = set()
     for _, event in story.events("learns"):
         learned.setdefault(event.target.text, {}).setdefault(event.subject.text, event)
+    ordered_knowers = {
+        fact: sorted((_line(e), c) for c, e in knowers.items())
+        for fact, knowers in learned.items()
+    }
+    knower_lines = {fact: [line for line, _ in items] for fact, items in ordered_knowers.items()}
 
     for _, event in story.events("uses"):
         fact, who = event.target.text, event.subject.text
@@ -172,15 +181,24 @@ def check_knowledge(story: Story) -> List[Diagnostic]:
             f"`{who}` uses `{fact}` without having learned it",
             Label(event.span, f"`{who}` does not know this yet"),
         )
-        others = sorted(c for c, e in knowers.items() if c != who and _line(e) < _line(event))
         if own is not None:
             diagnostic.notes.append(Label(own.span, f"`{who}` only learns it here"))
-        elif others:
-            diagnostic.help = "at this point it is known only to " + ", ".join(
-                f"`{c}`" for c in others
-            )
         else:
-            diagnostic.help = f"add `{who} learns {fact}` to an earlier scene"
+            items = ordered_knowers.get(fact, [])
+            cutoff = bisect.bisect_left(knower_lines.get(fact, []), _line(event))
+            if cutoff == 0:
+                diagnostic.help = f"add `{who} learns {fact}` to an earlier scene"
+            elif cutoff <= 20:
+                others = sorted(c for _, c in items[:cutoff])
+                diagnostic.help = "at this point it is known only to " + ", ".join(
+                    f"`{c}`" for c in others
+                )
+            else:
+                sample = sorted(c for _, c in items[:5])
+                listed = ", ".join(f"`{c}`" for c in sample)
+                diagnostic.help = (
+                    f"at this point it is known only to {listed} and {cutoff - 5} others"
+                )
         found.append(diagnostic)
 
     for fact, knowers in learned.items():
@@ -292,10 +310,15 @@ def check_beats(story: Story) -> List[Diagnostic]:
             scene, beat = first[name]
             position = (scene.index + 0.5) / total
             if not low <= position <= high:
+                shown = f"{position:.0%}"
+                for decimals in (1, 2, 3, 4):
+                    if float(shown[:-1]) not in (low * 100, high * 100):
+                        break
+                    shown = f"{position:.{decimals}%}"
                 found.append(
                     Diagnostic(
                         "W108",
-                        f"`{name}` falls {position:.0%} of the way through the story",
+                        f"`{name}` falls {shown} of the way through the story",
                         Label(beat.span, f"scene {scene.index + 1} of {total}"),
                         help=f"it usually falls between {low:.0%} and {high:.0%}",
                     )

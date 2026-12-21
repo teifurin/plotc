@@ -9,7 +9,7 @@ import sys
 import unittest
 from unittest import mock
 
-from plotc import explain, render
+from plotc import cli, explain, render, timeline
 from plotc.compiler import compile_source
 from plotc.source import SourceError, SourceFile
 
@@ -128,6 +128,43 @@ class InputTests(unittest.TestCase):
         text = "character a\n" + "".join(f"scene s{i}\n  cast a\n  turn up\n" for i in range(5_000))
         compile_and_render(text)
 
+    def test_many_declarations_and_unknown_names_stay_fast(self):
+        import time
+
+        decls = "".join(f"character c{i:04d}\n" for i in range(3_000))
+        uses = "scene s\n" + "".join(f"  cast u{i:04d}\n" for i in range(3_000))
+        started = time.perf_counter()
+        _, diagnostics = compile_source(SourceFile.from_text("big.plot", decls + uses))
+        elapsed = time.perf_counter() - started
+        self.assertEqual(len(undeclared(diagnostics)), 3_000)
+        self.assertLess(elapsed, 2.0)
+
+    def test_many_paired_events_stay_fast(self):
+        import time
+
+        text = (
+            "prop gun\nscene a\n"
+            + "  setup gun\n" * 15_000
+            + "scene b\n"
+            + "  payoff gun\n" * 15_000
+        )
+        started = time.perf_counter()
+        _, diagnostics = compile_source(SourceFile.from_text("pairs.plot", text))
+        elapsed = time.perf_counter() - started
+        self.assertEqual([d.code for d in diagnostics], ["W106"])
+        self.assertLess(elapsed, 2.0)
+
+    def test_large_timeline_stays_fast(self):
+        import time
+
+        decls = "".join(f"character c{i}\n" for i in range(400))
+        body = "".join(f"scene s{i}\n  cast c{i % 400}\n  turn up\n" for i in range(400))
+        started = time.perf_counter()
+        story, diagnostics = compile_source(SourceFile.from_text("chart.plot", decls + body))
+        timeline.to_text(story, diagnostics)
+        timeline.to_html(story, diagnostics)
+        self.assertLess(time.perf_counter() - started, 2.0)
+
     def test_escape_sequences_do_not_reach_the_terminal(self):
         source, diagnostics = compile_and_render("\x1b[2Jevil \x07thing\n")
         shown = render.TextRenderer(source).render(diagnostics[0])
@@ -149,6 +186,13 @@ class RenderTests(unittest.TestCase):
         lines = render.TextRenderer(source).render(error).splitlines()
         # `  cast 小红帽, ` is 9 narrow and 3 wide characters: 15 columns.
         self.assertEqual(lines[4], "  | " + " " * 15 + "^^ no character has this name")
+
+    def test_combining_marks_take_zero_columns(self):
+        source, diagnostics = compile_and_render("character rene\u0301\nscene s\n  cast rene\u0301, ghost\n")
+        [error] = undeclared(diagnostics)
+        lines = render.TextRenderer(source).render(error).splitlines()
+        # `  cast rene\u0301, ` has 14 code points, 1 combining mark: 13 terminal columns.
+        self.assertEqual(lines[4], "  | " + " " * 13 + "^^^^^ no character has this name")
 
     def test_gutter_grows_with_the_line_number(self):
         source, diagnostics = compile_and_render("\n" * 99 + "scene s\n  cast ghost\n")
@@ -241,6 +285,37 @@ class CommandLineTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertEqual(result.stderr, b"")
         self.assertIn("`狼` is not declared", result.stdout.decode("utf-8"))
+
+    def test_oversized_stream_stops_reading_at_the_limit(self):
+        class EndlessBytes:
+            def read(self, size=-1):
+                if size is None or size < 0:
+                    raise AssertionError("unbounded read on stdin")
+                return b"#" * size
+
+        with mock.patch("sys.stdin", mock.Mock(buffer=EndlessBytes())):
+            status, _, err = run_cli("check", "-")
+        self.assertEqual(status, 2)
+        self.assertIn("larger than 5 MB", err)
+
+    def test_directory_is_reported_as_directory(self):
+        status, _, err = run_cli("check", str(ROOT))
+        self.assertEqual(status, 2)
+        self.assertIn("directory", err.lower())
+
+    def test_broken_pipe_on_small_output_is_silent(self):
+        class ClosedPipe(io.StringIO):
+            def flush(self):
+                raise BrokenPipeError()
+
+        with mock.patch("sys.stdout", ClosedPipe()):
+            self.assertEqual(cli.main(["check", MEDEA]), 0)
+
+    def test_color_always_enables_windows_ansi(self):
+        fake_tty = mock.Mock(isatty=lambda: True)
+        with mock.patch("os.name", "nt"), mock.patch("sys.stdout", fake_tty), mock.patch("os.system") as system:
+            self.assertTrue(cli._wants_color("always"))
+            system.assert_called_once_with("")
 
 
 if __name__ == "__main__":

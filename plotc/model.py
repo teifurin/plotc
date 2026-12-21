@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import difflib
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Set, Tuple
 
 from . import syntax
 from .diagnostics import Diagnostic, Label
@@ -26,6 +26,11 @@ BEATS = (
     "climax",
     "resolution",
 )
+
+# Bound total fuzzy-matching work so hostile files with thousands of typos
+# finish in milliseconds instead of minutes.
+_MAX_FUZZY_LEN = 64
+_MAX_FUZZY_CANDIDATES = 50_000
 
 
 @dataclass
@@ -65,6 +70,7 @@ class Story:
     protagonist: Optional[syntax.Protagonist] = None
     symbols: Dict[str, Symbol] = field(default_factory=dict)
     scenes: List[Scene] = field(default_factory=list)
+    allowed: Dict[int, Set[str]] = field(default_factory=dict)
 
     def events(self, *verbs: str) -> List[Tuple[Scene, syntax.Event]]:
         """All events with one of these verbs, in story order."""
@@ -73,6 +79,7 @@ class Story:
 
 def build(program: Program) -> Tuple[Story, List[Diagnostic]]:
     builder = _Builder()
+    builder.story.allowed = dict(program.allowed)
     builder.declare_all(program.statements)
     for statement in program.statements:
         builder.add(statement)
@@ -86,6 +93,9 @@ class _Builder:
         self.scene: Optional[Scene] = None
         self.act: Optional[str] = None
         self.scene_names: Dict[str, syntax.Name] = {}
+        self._names_by_kind: Dict[str, Dict[int, List[str]]] = {}
+        self._guesses: Dict[Tuple[str, str], Optional[str]] = {}
+        self._fuzzy_budget = _MAX_FUZZY_CANDIDATES
 
     def report(self, code: str, message: str, span: Span, text: str = "", **extra) -> None:
         self.diagnostics.append(Diagnostic(code, message, Label(span, text), **extra))
@@ -107,14 +117,20 @@ class _Builder:
                 )
             else:
                 self.story.symbols[name.text] = Symbol(statement.kind, name, statement.label)
+                self._names_by_kind.setdefault(statement.kind, {}).setdefault(
+                    len(name.text), []
+                ).append(name.text)
 
     def add(self, statement: object) -> None:
         if isinstance(statement, syntax.Declaration):
             return
         errors_before = len(self.diagnostics)
         self.add_statement(statement)
+        is_top_level = isinstance(
+            statement, (syntax.Title, syntax.Protagonist, syntax.Act, syntax.SceneHeader)
+        ) or (isinstance(statement, syntax.Invalid) and statement.top_level)
         rejected = isinstance(statement, syntax.Invalid) or len(self.diagnostics) > errors_before
-        if rejected and self.scene is not None:
+        if rejected and not is_top_level and self.scene is not None:
             self.scene.damaged = True
 
     def add_statement(self, statement: object) -> None:
@@ -207,19 +223,38 @@ class _Builder:
         if subject_ok and target_ok:
             self.scene.events.append(event)
 
+    def suggest(self, name: str, kind: str) -> Optional[str]:
+        key = (kind, name)
+        if key in self._guesses:
+            return self._guesses[key]
+        n = len(name)
+        if n > _MAX_FUZZY_LEN or self._fuzzy_budget <= 0:
+            return None
+        by_len = self._names_by_kind.get(kind, {})
+        # SequenceMatcher ratio >= 0.7 requires 2*min(n, m)/(n + m) >= 0.7.
+        low, high = (7 * n + 12) // 13, (13 * n) // 7
+        pool = [c for length in range(low, high + 1) for c in by_len.get(length, ())]
+        if not pool or len(pool) > self._fuzzy_budget:
+            guess = None
+        else:
+            self._fuzzy_budget -= len(pool)
+            matches = difflib.get_close_matches(name, pool, n=1, cutoff=0.7)
+            guess = matches[0] if matches else None
+        self._guesses[key] = guess
+        return guess
+
     def resolve(self, name: syntax.Name, kind: str, count: bool = True) -> bool:
         """Check that `name` is declared as a `kind`; report it if not."""
         symbol = self.story.symbols.get(name.text)
         if symbol is None:
-            same_kind = [s.name.text for s in self.story.symbols.values() if s.kind == kind]
-            guess = difflib.get_close_matches(name.text, same_kind, n=1, cutoff=0.7)
+            guess = self.suggest(name.text, kind)
             self.report(
                 "E002",
                 f"`{name.text}` is not declared",
                 name.span,
                 f"no {kind} has this name",
                 help=(
-                    f"did you mean `{guess[0]}`?"
+                    f"did you mean `{guess}`?"
                     if guess
                     else f"declare it with `{kind} {name.text}`"
                 ),

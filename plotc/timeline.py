@@ -15,6 +15,7 @@ from typing import Dict, List, Optional, Tuple
 from . import syntax
 from .diagnostics import ERROR, Diagnostic
 from .model import Scene, Story, Symbol
+from .render import _width
 from .rules import BEAT_WINDOWS, MIN_SCENES_FOR_POSITIONS
 
 OPENING_VERBS = {"setup": "set up", "raise": "raised", "learns": "learned"}
@@ -64,11 +65,15 @@ def collect_threads(story: Story, diagnostics: List[Diagnostic]) -> List[Thread]
 def cast_order(story: Story) -> List[str]:
     """Characters in order of first appearance, the protagonist first."""
     names: List[str] = []
+    seen = set()
     if story.protagonist is not None:
-        names.append(story.protagonist.name.text)
+        hero = story.protagonist.name.text
+        names.append(hero)
+        seen.add(hero)
     for scene in story.scenes:
         for name in scene.appearances():
-            if name.text not in names:
+            if name.text not in seen:
+                seen.add(name.text)
                 names.append(name.text)
     return names
 
@@ -86,10 +91,7 @@ def to_text(story: Story, diagnostics: List[Diagnostic] = ()) -> str:
     title = story.title.text if story.title else "Untitled"
     rows = [("#", "scene", "beat", "turn", "cast")]
     for scene in story.scenes:
-        cast = []
-        for name in scene.appearances():
-            if name.text not in cast:
-                cast.append(name.text)
+        cast = list(dict.fromkeys(name.text for name in scene.appearances()))
         rows.append(
             (
                 str(scene.index + 1),
@@ -116,8 +118,11 @@ def to_text(story: Story, diagnostics: List[Diagnostic] = ()) -> str:
 
 
 def _table(rows: List[Tuple[str, ...]]) -> List[str]:
-    widths = [max(len(row[i]) for row in rows) for i in range(len(rows[0]))]
-    return ["  " + "  ".join(cell.ljust(width) for cell, width in zip(row, widths)) for row in rows]
+    widths = [max(_width(row[i]) for row in rows) for i in range(len(rows[0]))]
+    return [
+        "  " + "  ".join(cell + " " * (width - _width(cell)) for cell, width in zip(row, widths))
+        for row in rows
+    ]
 
 
 # ---------------------------------------------------------------- HTML
@@ -134,13 +139,14 @@ _STYLE = """
   --warning: #fbb315; --critical: #dc3c3d;
 }
 @media (prefers-color-scheme: dark) {
+  body { background: #0b0b0b; }
   .viz-root {
     color-scheme: dark;
     --page: #0b0b0b; --surface: #191919; --ink: #efefef; --ink-2: #9c9c9c;
     --grid: #303030; --axis: #474747; --series: #338ced;
   }
 }
-body { margin: 0; }
+body { margin: 0; background: #f9f9f9; }
 .viz-root { background: var(--page); color: var(--ink); min-height: 100vh; padding: 24px;
   box-sizing: border-box; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
 .card { background: var(--surface); border-radius: 12px; padding: 20px 24px; margin: 0 auto 16px;
@@ -148,7 +154,7 @@ body { margin: 0; }
 h1 { font-size: 22px; margin: 0 0 2px; }
 h2 { font-size: 14px; margin: 0 0 10px; }
 .sub { color: var(--ink-2); margin: 0 0 14px; }
-svg { display: block; max-width: 100%; height: auto; font: 12px system-ui, -apple-system, "Segoe UI", sans-serif; }
+svg { display: block; font: 12px system-ui, -apple-system, "Segoe UI", sans-serif; }
 svg text { fill: var(--ink); }
 svg .dim { fill: var(--ink-2); }
 svg .panel { fill: var(--ink-2); font-size: 11px; font-weight: 600; letter-spacing: .06em; }
@@ -188,12 +194,13 @@ class _Svg:
             f'stroke="var(--{color})" stroke-width="{width}" stroke-linecap="round"/>'
         )
 
-    def dot(self, x: float, y: float, color: str, tip: str, hollow: bool = False) -> None:
+    def dot(self, x: float, y: float, color: str, tip: str, hollow: bool = False,
+            hit_r: float = 11) -> None:
         """A marker with a surface ring and a hover target larger than itself."""
         fill, stroke = ("surface", color) if hollow else (color, "surface")
         self.add(
             f"<g><title>{escape(tip)}</title>"
-            f'<circle cx="{x:.1f}" cy="{y:.1f}" r="11" fill="transparent"/>'
+            f'<circle cx="{x:.1f}" cy="{y:.1f}" r="{hit_r:g}" fill="transparent"/>'
             f'<circle cx="{x:.1f}" cy="{y:.1f}" r="{4.5 if hollow else 6}" fill="var(--{fill})" '
             f'stroke="var(--{stroke})" stroke-width="2"/></g>'
         )
@@ -208,7 +215,16 @@ class _Svg:
 
 
 def _short(text: str, limit: int) -> str:
-    return text if len(text) <= limit else text[: limit - 1] + "…"
+    if _width(text) <= limit:
+        return text
+    out, used = [], 0
+    for ch in text:
+        w = _width(ch)
+        if used + w > limit - 1:
+            break
+        out.append(ch)
+        used += w
+    return "".join(out) + "…"
 
 
 def _color(diagnostic: Optional[Diagnostic]) -> str:
@@ -220,6 +236,8 @@ def _color(diagnostic: Optional[Diagnostic]) -> str:
 def _chart(story: Story, diagnostics: List[Diagnostic]) -> str:
     scenes = story.scenes
     count = len(scenes)
+    if not count:
+        return ""
     column = max(40.0, min(76.0, 760.0 / count))
     right = GUTTER + count * column
     svg = _Svg()
@@ -228,7 +246,7 @@ def _chart(story: Story, diagnostics: List[Diagnostic]) -> str:
         return GUTTER + (index + 0.5) * column
 
     # Scene axis: names slanted above, numbers below them.
-    y = 96.0
+    y = 108.0
     for scene in scenes:
         tip = scene.title or scene.name.text
         svg.text(cx(scene.index), y - 20, _short(scene.name.text, 16), "dim", tip=tip, rotate=-35)
@@ -248,7 +266,7 @@ def _chart(story: Story, diagnostics: List[Diagnostic]) -> str:
                 f'rx="4" fill="var(--grid)"><title>{escape(name)} usually falls between '
                 f"{low:.0%} and {high:.0%}</title></rect>"
             )
-            svg.text((x1 + x2) / 2, band + 22, f"usual place of the {name.replace('-', ' ')}", "dim", "middle")
+            svg.text((x1 + x2) / 2, band + 22, f"usual {name.replace('-', ' ')}", "dim", "middle")
     late = {d.primary.span.line for d in diagnostics if d.code in ("W107", "W108")}
     marks = [(scene, beat) for scene in scenes for beat in scene.beats]
     for order, (scene, beat) in enumerate(marks):
@@ -293,22 +311,40 @@ def _chart(story: Story, diagnostics: List[Diagnostic]) -> str:
         svg.text(0, y + 4, "CAST", "panel")
         y += 22
         hero = story.protagonist.name.text if story.protagonist else None
+        appearances_by_char: Dict[str, List[Tuple[Scene, List[syntax.Name]]]] = {}
+        deaths_by_char: Dict[str, set] = {}
+        for scene in scenes:
+            grouped: Dict[str, List[syntax.Name]] = {}
+            for app in scene.appearances():
+                grouped.setdefault(app.text, []).append(app)
+            for char_name, apps in grouped.items():
+                appearances_by_char.setdefault(char_name, []).append((scene, apps))
+            for event in scene.events:
+                if event.verb == "dies" and event.subject is not None:
+                    deaths_by_char.setdefault(event.subject.text, set()).add(scene.index)
+
         for name in names:
             symbol = story.symbols[name]
-            present = [s for s in scenes if s.has(name)]
-            label = _short(name, 18) + (" (protagonist)" if name == hero else "")
+            present = appearances_by_char.get(name, [])
+            death_scenes = deaths_by_char.get(name, set())
+            limit = 12 if name == hero else 18
+            label = _short(name, limit) + (" (protagonist)" if name == hero else "")
             svg.text(GUTTER - 10, y + 4, label, "", "end", tip=symbol.label or name)
             if present:
-                svg.line(cx(present[0].index), y, cx(present[-1].index), y, "axis", 2)
+                svg.line(cx(present[0][0].index), y, cx(present[-1][0].index), y, "axis", 2)
             died = None
-            for scene in present:
-                dies = any(e.verb == "dies" and e.subject.text == name for e in scene.events)
+            for scene, apps in present:
+                dies = scene.index in death_scenes
                 where = f"scene {scene.index + 1} ({scene.name.text})"
                 if dies and died is None:
                     died = scene.index
                     svg.cross(cx(scene.index), y, f"{name} dies in {where}")
                 elif died is not None:
-                    svg.dot(cx(scene.index), y, "critical", f"{name} appears in {where} after dying")
+                    excused = all("E006" in story.allowed.get(a.span.line, ()) for a in apps)
+                    if excused:
+                        svg.dot(cx(scene.index), y, "series", f"{name} is in {where}")
+                    else:
+                        svg.dot(cx(scene.index), y, "critical", f"{name} appears in {where} after dying")
                 else:
                     svg.dot(cx(scene.index), y, "series", f"{name} is in {where}")
             y += ROW
@@ -321,19 +357,61 @@ def _chart(story: Story, diagnostics: List[Diagnostic]) -> str:
         y += 22
         for thread in threads:
             symbol = thread.symbol
-            svg.text(GUTTER - 10, y + 4, f"{_short(symbol.name.text, 16)} ({symbol.kind})", "", "end",
+            svg.text(GUTTER - 10, y + 4, f"{_short(symbol.name.text, 14)} ({symbol.kind})", "", "end",
                      tip=symbol.label or symbol.name.text)
-            first, last = thread.events[0][0].index, thread.events[-1][0].index
-            svg.line(cx(first), y, cx(last), y, "series", 2)
+            by_scene: List[Tuple[Scene, List[syntax.Event]]] = []
+            for scene, event in thread.events:
+                if by_scene and by_scene[-1][0] is scene:
+                    by_scene[-1][1].append(event)
+                else:
+                    by_scene.append((scene, [event]))
+
+            dots: List[Tuple[float, str, str, bool, float]] = []
+            for scene, scene_events in by_scene:
+                k = len(scene_events)
+                if k <= 3:
+                    step = min(12.0, (column - 14.0) / (k - 1)) if k > 1 else 0.0
+                    start_x = cx(scene.index) - step * (k - 1) / 2.0
+                    hit_r = 11.0 if k == 1 else 6.0
+                    for idx, event in enumerate(scene_events):
+                        problem = thread.problems.get(event.span.line)
+                        tip = (
+                            f"{symbol.name.text} {_describe(event)} in scene "
+                            f"{scene.index + 1} ({scene.name.text})"
+                        )
+                        if problem is not None:
+                            tip += f": {problem.code} {problem.message}"
+                        dots.append(
+                            (start_x + idx * step, _color(problem), tip, event.verb in OPENING_VERBS, hit_r)
+                        )
+                else:
+                    tips = []
+                    problems_here = []
+                    for event in scene_events:
+                        problem = thread.problems.get(event.span.line)
+                        tip = (
+                            f"{symbol.name.text} {_describe(event)} in scene "
+                            f"{scene.index + 1} ({scene.name.text})"
+                        )
+                        if problem is not None:
+                            tip += f": {problem.code} {problem.message}"
+                            problems_here.append(problem)
+                        tips.append(tip)
+                    worst_here = (
+                        sorted(problems_here, key=lambda d: (d.severity != ERROR, d.sort_key))[0]
+                        if problems_here
+                        else None
+                    )
+                    hollow = all(e.verb in OPENING_VERBS for e in scene_events)
+                    dots.append((cx(scene.index), _color(worst_here), "; ".join(tips), hollow, 11.0))
+
+            first_x, last_x = dots[0][0], dots[-1][0]
+            svg.line(first_x, y, last_x, y, "series", 2)
             worst = thread.worst
             if worst is not None and worst.code in ("W101", "W102", "W104"):
-                svg.line(cx(last), y, right, y, "warning", 2)  # left hanging to the end
-            for scene, event in thread.events:
-                problem = thread.problems.get(event.span.line)
-                tip = f"{symbol.name.text} {_describe(event)} in scene {scene.index + 1} ({scene.name.text})"
-                if problem is not None:
-                    tip += f": {problem.code} {problem.message}"
-                svg.dot(cx(scene.index), y, _color(problem), tip, hollow=event.verb in OPENING_VERBS)
+                svg.line(last_x, y, right, y, "warning", 2)  # left hanging to the end
+            for dot_x, color, tip, hollow, hit_r in dots:
+                svg.dot(dot_x, y, color, tip, hollow=hollow, hit_r=hit_r)
             if worst is not None:
                 icon = "✕" if worst.severity == ERROR else "!"
                 svg.add(
@@ -380,10 +458,7 @@ _LEGEND = (
 def _scene_table(story: Story) -> str:
     rows = []
     for scene in story.scenes:
-        cast = []
-        for name in scene.appearances():
-            if name.text not in cast:
-                cast.append(name.text)
+        cast = list(dict.fromkeys(name.text for name in scene.appearances()))
         events = [
             " ".join(part for part in (e.subject.text if e.subject else "", e.verb,
                                        e.target.text if e.target else "") if part)

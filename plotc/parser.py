@@ -16,9 +16,10 @@ from .diagnostics import Diagnostic, Label
 from .lexer import COMMA, STRING, WORD, Token, tokenize
 from .source import SourceFile, Span
 
-# A name starts with a letter (in any script) and continues with letters,
-# digits, `_` or `-`.
-_NAME = re.compile(r"[^\W\d_][\w-]*\Z")
+def _is_name(text: str) -> bool:
+    """A name starts with a letter (in any script) and continues with letters,
+    combining marks, digits, `_` or `-`."""
+    return bool(text) and text[0].isalpha() and text.replace("-", "_").isidentifier()
 
 # `# plotc: allow W101, W105` silences those codes on one line.
 _ALLOW = re.compile(r"\s*plotc\s*:\s*allow\b(.*)", re.IGNORECASE)
@@ -49,6 +50,14 @@ def parse(source: SourceFile) -> Program:
         allow = _allowed_codes(lexed.comment)
 
         if lexed.error is not None:
+            if allow or pending_allow:
+                program.allowed[number] = allow | pending_allow
+                pending_allow = set()
+            top_level = (
+                bool(lexed.tokens)
+                and lexed.tokens[0].kind == WORD
+                and lexed.tokens[0].text in syntax.TOP_LEVEL_KEYWORDS
+            )
             program.diagnostics.append(
                 Diagnostic(
                     "E001",
@@ -56,7 +65,7 @@ def parse(source: SourceFile) -> Program:
                     Label(lexed.error, 'no closing `"` on this line'),
                 )
             )
-            program.statements.append(syntax.Invalid(lexed.error))
+            program.statements.append(syntax.Invalid(lexed.error, top_level=top_level))
             continue
         if not lexed.tokens:
             pending_allow |= allow
@@ -68,10 +77,14 @@ def parse(source: SourceFile) -> Program:
         try:
             program.statements.append(_parse_statement(lexed.tokens))
         except ParseError as err:
+            top_level = (
+                lexed.tokens[0].kind == WORD
+                and lexed.tokens[0].text in syntax.TOP_LEVEL_KEYWORDS
+            )
             program.diagnostics.append(
                 Diagnostic("E001", err.message, Label(err.span), help=err.help)
             )
-            program.statements.append(syntax.Invalid(err.span))
+            program.statements.append(syntax.Invalid(err.span, top_level=top_level))
     return program
 
 
@@ -111,7 +124,7 @@ class _Cursor:
 
     def name(self, expected: str) -> syntax.Name:
         token = self.word(expected)
-        if not _NAME.match(token.text):
+        if not _is_name(token.text):
             raise ParseError(
                 f"`{token.text}` is not a valid name",
                 token.span,

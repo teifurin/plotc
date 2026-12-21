@@ -16,8 +16,13 @@ _COLORS = {"error": "31;1", "warning": "33;1", "note": "36;1", "help": "32;1", "
 
 
 def _width(text: str) -> int:
-    """Columns the text takes in a terminal; CJK characters take two."""
-    return sum(2 if unicodedata.east_asian_width(ch) in "WF" else 1 for ch in text)
+    """Columns the text takes in a terminal; CJK takes two, combining marks zero."""
+    width = 0
+    for ch in text:
+        if unicodedata.category(ch) in ("Mn", "Me"):
+            continue
+        width += 2 if unicodedata.east_asian_width(ch) in "WF" else 1
+    return width
 
 
 def _printable(text: str) -> str:

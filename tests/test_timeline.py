@@ -89,6 +89,16 @@ class TextTests(unittest.TestCase):
         for line in timeline.to_text(*compiled()).splitlines():
             self.assertEqual(line, line.rstrip())
 
+    def test_wide_characters_align_in_text_table(self):
+        from plotc.render import _width
+
+        text = timeline.to_text(
+            *compiled("character 小红帽\nscene 森林\n  cast 小红帽\n  turn up\nscene house\n  cast 小红帽\n  turn down\n")
+        )
+        table_lines = text.splitlines()[2:5]
+        turn_cols = [_width(line[: line.index(word)]) for line, word in zip(table_lines, ("turn", "up", "down"))]
+        self.assertEqual(len(set(turn_cols)), 1, table_lines)
+
 
 class HtmlTests(unittest.TestCase):
     def test_page_is_well_formed_and_self_contained(self):
@@ -115,6 +125,61 @@ class HtmlTests(unittest.TestCase):
         tags = _Tags()
         tags.feed(timeline.to_html(*compiled("scene only\n")))
         self.assertEqual((tags.errors, tags.open), ([], []))
+
+    def test_allowed_post_death_scene_is_not_marked_critical(self):
+        chart = timeline._chart(
+            *compiled("character a\nscene one\n  a dies\nscene two\n  cast a # plotc: allow E006\n")
+        )
+        self.assertIn("a is in scene 2 (two)", chart)
+        self.assertNotIn("appears in scene 2", chart)
+        self.assertNotIn("var(--critical)", chart)
+
+    def test_multiple_events_in_one_scene_do_not_hide_errors_or_tooltips(self):
+        import re
+
+        chart = timeline._chart(
+            *compiled(
+                "character a\ncharacter b\nfact f\n"
+                "scene one\n  a learns f\n  b learns f\n"
+                "scene two\n  a uses f\n"
+                "scene three\n  b uses f\n"
+            )
+        )
+        coords = re.findall(r'<title>f learned by [ab] in scene 1 \(one\)</title><circle cx="([^"]+)"', chart)
+        self.assertEqual(len(coords), 2)
+        self.assertNotEqual(coords[0], coords[1])
+
+        bad_chart = timeline._chart(
+            *compiled("character a\nfact f\nscene one\n  a uses f\n  a learns f\n")
+        )
+        err_cx = re.findall(r'cx="([^"]+)" cy="[^"]+" r="6" fill="var\(--critical\)"', bad_chart)
+        open_cx = re.findall(r'cx="([^"]+)" cy="[^"]+" r="4\.5" fill="var\(--surface\)"', bad_chart)
+        self.assertEqual(len(err_cx), 1)
+        self.assertEqual(len(open_cx), 1)
+        self.assertNotEqual(err_cx[0], open_cx[0])
+
+    def test_large_and_six_scene_charts_scroll_and_keep_labels_inside_viewbox(self):
+        import re
+        from plotc.render import _width
+
+        long_hero = "christopher_robins"
+        cjk_scene = "一二三四五六七八九十甲乙丙丁戊己"
+        body = (
+            f"character {long_hero}\nprotagonist {long_hero}\n"
+            f"scene {cjk_scene}\n  beat inciting-incident\n  cast {long_hero}\n  turn up\n"
+            + "".join(f"scene s{i}\n  turn down\n" for i in range(2, 7))
+        )
+        page = timeline.to_html(*compiled(body))
+        self.assertNotIn("svg { display: block; max-width: 100%", page)
+        self.assertIn("body { background: #0b0b0b; }", page)
+        self.assertNotIn("usual place of the inciting incident", page)
+        self.assertIn("usual inciting incident", page)
+        # Rotated CJK scene label is truncated by display width and given top headroom.
+        match = re.search(r'y="([0-9.]+)"[^>]*rotate\(-35[^)]+\)"><title>[^<]+</title>([^<]+)</text>', page)
+        self.assertIsNotNone(match)
+        self.assertGreaterEqual(float(match.group(1)), 86.0)
+        self.assertLessEqual(_width(match.group(2)), 16)
+        self.assertIn("christopher… (protagonist)", page)
 
 
 class CommandTests(unittest.TestCase):

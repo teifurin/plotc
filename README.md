@@ -208,7 +208,7 @@ plotc/
   explain.py      the long explanation of every code
   timeline.py     text and HTML charts
   cli.py          arguments, files, exit status
-tests/            112 tests
+tests/            129 tests
 ```
 
 Decisions worth explaining:
@@ -267,11 +267,14 @@ passes are a lexer, a parser, a resolver and flow rules.
 
 ## How AI tools were used
 
-This project was built with Claude Code (Anthropic's Claude) during the
-72-hour window. teifurin chose the lane and the idea and directed the
-work. Claude proposed the language design and the rule set, wrote the code,
-the tests, the example outlines and this README, and ran the tests and the
-browser check of the timeline page. The commit history shows the order in
+This project was built with Claude Code (Anthropic's Claude) and debugged with
+Google Antigravity during the 72-hour window. teifurin chose the lane and the
+idea and directed the work. Claude proposed the language design and the rule
+set, wrote the code, the tests, the example outlines and this README, and ran
+the tests and the browser check of the timeline page. Google Antigravity
+audited the codebase for edge cases, performance bottlenecks, cross-platform
+issues and timeline layout bugs, and wrote the fixes and regression tests for
+them, which Claude Code then reviewed. The commit history shows the order in
 which it was built.
 
 ## Credits
