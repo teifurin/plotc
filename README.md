@@ -4,7 +4,7 @@
 `plotc` reports its plot holes the way a compiler reports bugs: with an error
 code, the line, a caret under the mistake and a suggested fix.
 
-> **Discipline: Freestyle** · Code Olympics Winter Championship 2026
+> **Discipline: Freestyle** · Code Olympics Winter Championship 2026 · by [teifurin](https://github.com/teifurin)
 
 ```console
 $ python -m plotc check examples/medea.plot
@@ -59,7 +59,7 @@ systems have not been tried yet. Use `python3` in place of `python` where your
 system needs it.
 
 ```console
-git clone <this repository>
+git clone https://github.com/teifurin/plotc.git
 cd plotc
 python -m plotc check examples/broken.plot       # a draft with 12 problems
 python -m plotc check examples/*.plot            # every example
@@ -268,7 +268,7 @@ passes are a lexer, a parser, a resolver and flow rules.
 ## How AI tools were used
 
 This project was built with Claude Code (Anthropic's Claude) during the
-72-hour window. The author chose the lane and the idea and directed the
+72-hour window. teifurin chose the lane and the idea and directed the
 work. Claude proposed the language design and the rule set, wrote the code,
 the tests, the example outlines and this README, and ran the tests and the
 browser check of the timeline page. The commit history shows the order in
